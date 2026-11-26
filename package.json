@@ -1,0 +1,1 @@
+{"name":"project-appweb-storage","private":true,"scripts":{"dev":"node server.mjs","check":"node --check app.mjs && node --check data.mjs && node --check firebase-config.example.mjs && node --check sw.js && node --check server.mjs"}}

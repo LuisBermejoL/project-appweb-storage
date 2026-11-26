@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#6750a4">
+<title>project-appweb-storage</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside id="sidebar" hidden>
+  <div class="brand"><img class="brand-logo" alt="" src="./icon-192.png"><strong>project-appweb-storage<small>Gestión de almacén</small></strong></div>
+  <nav aria-label="Principal" id="navigation"></nav>
+  <div class="side-footer"><button type="button" id="identity" data-action="profile" aria-haspopup="dialog"></button><button id="logout">Cerrar sesión</button></div>
+</aside>
+<main id="main" tabindex="-1"><div class="empty">Cargando project-appweb-storage…</div></main>
+<dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+<div id="notice" role="status" aria-live="polite"></div>
+
+<script type="module">
+import('./app.mjs').catch(error => {
+  const message = document.querySelector('#main .empty');
+  if (message) message.textContent = error?.code === 'local-config' ? error.message :
+    'No se pudo iniciar project-appweb-storage. Comprueba la conexión y recarga la página.';
+});
+</script>
+</body>
+</html>
