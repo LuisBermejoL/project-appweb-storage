@@ -1,4 +1,4 @@
-# Control de Stock Textil Web (PWA) 🧵🌐
+# Project AppWeb Storage (PWA) 🧵🌐
 
 Aplicación web progresiva (PWA) e instalable diseñada para la gestión integral y en tiempo real del inventario en almacenes y talleres de **Confección, Moda y Diseño Textil**, adaptada a ordenadores, móviles y tablets táctiles sin necesidad de proceso de compilación (*build*).
 
