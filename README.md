@@ -1,4 +1,4 @@
-# project-appweb-storage
+# Project AppWeb Storage
 
 Aplicación web instalable para gestionar el inventario de un almacén de confección. Adapta la aplicación Android a ordenadores, móviles y tablets táctiles. Está desarrollada con HTML, CSS y JavaScript, y usa Firebase Authentication, Cloud Firestore y Cloudinary.
 
