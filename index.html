@@ -20,12 +20,7 @@
 <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
 
-<script type="module">
-import('./app.mjs').catch(error => {
-  const message = document.querySelector('#main .empty');
-  if (message) message.textContent = error?.code === 'local-config' ? error.message :
-    'No se pudo iniciar project-appweb-storage. Comprueba la conexión y recarga la página.';
-});
-</script>
+<script type="importmap">{"integrity":{"https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js":"sha384-lx2pK6itftm2b4DO5vUB6/vcxeY6wNtNQMnd1KFm+hkb49Twfl4CLulMaAUrQArt","https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js":"sha384-qIt9wBDj9sX7ncuwuRbdqmFsQIPmTlHd1ZFFF4g/5d5BUH4ppRqv8X0/bgHwudAI","https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js":"sha384-EOXPMGPw4j0txXayvg5F8By/2TF9g48+WY/DVzE030pMPiMg6tyaO8RKf7qAeV1P"}}</script>
+<script type="module" src="./bootstrap.mjs"></script>
 </body>
 </html>

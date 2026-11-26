@@ -1,94 +1,180 @@
-# Project AppWeb Storage
+# Control de Stock Textil Web (PWA) 🧵🌐
 
-Aplicación web progresiva (PWA) instalable para gestionar el inventario de un almacén de confección. Adapta la aplicación Android a ordenadores, móviles y tablets táctiles sin necesidad de proceso de compilación (*build*), utilizando HTML, CSS, JavaScript (ES Modules), **Firebase Authentication**, **Cloud Firestore** y **Cloudinary**.
+Aplicación web progresiva (PWA) e instalable diseñada para la gestión integral y en tiempo real del inventario en almacenes y talleres de **Confección, Moda y Diseño Textil**, adaptada a ordenadores, móviles y tablets táctiles sin necesidad de proceso de compilación (*build*).
 
-## Características principales
+Desarrollada con **HTML5, CSS3, JavaScript nativo (ES Modules), Firebase (Cloud Firestore y Authentication), Cloudinary (subida firmada) y Cloudflare Pages Functions**.
 
-- **Catálogo en tiempo real:** búsqueda instantánea por artículo, referencia, color, proveedor o ubicación; filtros por categoría y avisos de stock agotado o bajo mínimos.
-- **Movimientos de almacén:** entradas, consumos, préstamos, devoluciones y ajustes. Cada movimiento actualiza las existencias y registra el historial mediante una transacción de Firestore, validando el stock antes de descontarlo.
-- **Fotografías:** captura desde cámara o galería con compresión automática en el navegador (JPEG hasta 1600 px) antes de subir la imagen a Cloudinary.
-- **Escáner y etiquetas QR:** lectura mediante cámara, archivo de imagen o referencia manual. Generación de etiquetas individuales (PNG/PDF) y hojas PDF A4 con ocho etiquetas por página.
-- **Importación y exportación (Excel y CSV):** exportación del catálogo completo y por categorías, e importación con vista previa de altas y actualizaciones antes de aplicar los cambios.
-- **Historial y gestión de usuarios:** historial filtrable de los últimos 200 movimientos, edición de perfil, restablecimiento y cambio de contraseña, y administración de cuentas y roles.
+---
 
-## Roles y permisos
+## 🚀 Características Principales
 
-| Rol | Permisos en la aplicación |
-| --- | --- |
-| `LECTOR` | Consultar catálogo e historial, escanear QR, generar etiquetas y exportar Excel/CSV. Es el rol asignado por defecto al registrarse. |
-| `PROFESORA` | Todo lo anterior, más registrar movimientos de almacén y actualizar fotografías de artículos. |
-| `ADMIN` | Todo lo anterior, más crear, editar y archivar artículos, importar inventario masivo y gestionar usuarios, roles y activación de cuentas. |
+### 1. Catálogo e Inventario en Tiempo Real
+* **Consumo continuo y discreto:** Gestión de telas y entretelas en metros (con precisión decimal), hilos por bobinas y fornituras/accesorios por unidades.
+* **Alertas visuales de stock:** Indicadores automáticos de agotado (`Agotado`) o stock bajo mínimos (`Bajo mínimos`).
+* **Buscador y filtros reactivos:** Filtrado en tiempo real por categoría (`HILOS`, `TEJIDO`, `ENTRETELA`, `BOTONES`, `CREMALLERAS`, etc.), ubicación, color o proveedor, y filtro dedicado a artículos bajo mínimos.
+* **Fotografía de tejidos y productos:** Captura desde cámara o galería con compresión automática en el navegador (JPEG hasta 1600 px) y subida firmada a Cloudinary CDN.
 
-> Desactivar una cuenta retira el acceso a la aplicación conservando la autoría de sus movimientos anteriores.
+### 2. Concurrencia y Transacciones Atómicas
+* **Garantía ACID en Firestore:** Todas las modificaciones de stock se realizan mediante transacciones atómicas (`runTransaction(...)`) para prevenir condiciones de carrera cuando múltiples usuarios registran entradas o salidas simultáneamente.
+* **Prevención de stock negativo y sobrescrituras:** Validación atómica en servidor antes de autorizar cualquier salida o préstamo, y bloqueo de edición directa de `stockActual` al modificar la ficha de un artículo existente.
 
-## Tecnologías utilizadas
+### 3. Escáner de Códigos QR y Generador de Etiquetas
+* **Escaneo multiplataforma:** Lectura mediante cámara web (`html5-qrcode`), archivo de imagen o búsqueda manual por referencia.
+* **Etiqueta QR individual:** Vista previa y descarga en PNG o PDF individual con referencia, nombre y ubicación física.
+* **Hojas de etiquetas para estanterías (PDF):** Generador masivo de hojas tamaño A4 en PDF (`jsPDF`, 8 etiquetas por hoja) listas para imprimir y pegar en baldas o piezas.
 
-- **Frontend:** HTML5, CSS3, JavaScript nativo (ES Modules), PWA (`manifest.webmanifest` + Service Worker).
-- **Backend como servicio:** Firebase Authentication (correo y contraseña) y Cloud Firestore (`usuarios`, `articulos`, `movimientos`).
-- **Almacenamiento de imágenes:** Cloudinary (subida directa desde cliente con *upload preset*).
-- **Bibliotecas externas (cargadas bajo demanda vía CDN):**
-  - `SheetJS (xlsx)` para lectura y generación de archivos `.xlsx` y `.csv`.
-  - `qrcode-generator` y `html5-qrcode` para generación y lectura de códigos QR.
-  - `jsPDF` para la generación de hojas de etiquetas en PDF.
+### 4. Historial Inmutable de Movimientos
+* **Trazabilidad completa:** Registro detallado y filtrable de los últimos 200 movimientos (`ENTRADA`, `SALIDA_CONSUMO`, `PRESTAMO`, `DEVOLUCION` y `AJUSTE`).
+* **Inmutabilidad estricta:** Protegido por reglas de seguridad en Firestore (no permite edición ni borrado).
 
-## Estructura del proyecto
+### 5. Carga y Descarga en Excel y CSV
+* **Exportación (`.xlsx` y `.csv`):** Descarga del inventario completo y por categorías mediante SheetJS.
+* **Importación masiva (`.xlsx` / `.csv`):** Vista previa de altas y actualizaciones antes de confirmar, usando transacciones con detección de cambios concurrentes de stock (`stockBefore`).
+* **Protección contra inyección de fórmulas:** Sanitización de celdas en CSV (CWE-1236) manteniendo intactas las referencias de texto en XLSX.
 
-| Archivo | Descripción |
-| --- | --- |
-| `index.html` | Punto de entrada HTML, estructura base y carga del módulo principal. |
-| `app.mjs` | Lógica de interfaz, vistas, modales, escáner QR, exportación/importación y eventos. |
-| `data.mjs` | Conexión con Firebase/Firestore, transacciones de stock, subida a Cloudinary y parser de catálogos. |
-| `styles.css` | Estilos adaptativos para escritorio y dispositivos táctiles. |
-| `android-icons.mjs` | Iconos vectoriales adaptados de Android Open Source Project. |
-| `server.mjs` | Servidor HTTP local de desarrollo en Node.js (sin dependencias externas). |
-| `sw.js` | Service Worker para soporte offline del *app shell*. |
-| `manifest.webmanifest` | Manifiesto PWA para instalación en escritorio y móvil. |
-| `firebase-config.example.mjs` | Plantilla de configuración local para Firebase y Cloudinary. |
+### 6. Roles y Gestión de Usuarios (Principio de Mínimo Privilegio)
+* **Tres niveles de acceso:**
+  - `LECTOR`: Rol asignado por defecto en el autoregistro. Permite consultar el catálogo, ver el historial, escanear QR y exportar Excel, CSV o etiquetas.
+  - `PROFESOR/A` (`PROFESORA`): Asignado por un administrador; habilita el registro de movimientos de stock y la edición de fotografías de artículos.
+  - `ADMIN`: Control total sobre el catálogo, importación masiva y gestión de usuarios, roles y activación de cuentas.
+* **Desactivación lógica:** Nunca se eliminan usuarios físicamente para preservar la autoría histórica de todos los movimientos.
 
-## Requisitos previos
+---
 
-- **Node.js 22** o superior (solo para el servidor local y comprobación de sintaxis; el proyecto no tiene dependencias `npm`).
-- Un proyecto de **Firebase** con Authentication y Cloud Firestore habilitados.
-- Una cuenta de **Cloudinary** (opcional, necesaria para subir fotografías).
+## 🔒 Auditoría de Seguridad y Buenas Prácticas
 
-## Configuración local
+1. **Reglas de Seguridad de Cloud Firestore:**
+   - Validación obligatoria de cuenta activa (`activo == true`) en servidor para todas las operaciones.
+   - Autoregistro restringido a rol `LECTOR` y `activo == true` (imposibilita escalada de privilegios).
+   - Actualización de artículos por `PROFESORA` limitada únicamente a `stockActual` (>= 0) e `imagenUrl`.
+   - Historial de movimientos estrictamente inmutable (`allow update, delete: if false`) con verificación de identidad (`usuarioId == request.auth.uid`).
+2. **Seguridad en el Cliente Web:**
+   - **Subresource Integrity (SRI):** Hashes `sha384` verificados en `<script type="importmap">` (Firebase SDK) y en la carga dinámica de librerías externas (`SheetJS`, `qrcode-generator`, `html5-qrcode`, `jsPDF`).
+   - **Content Security Policy (CSP) y cabeceras HTTP:** Política estricta (`default-src 'none'`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`) aplicada tanto en local (`server.mjs`) como en producción (`_headers` / `firebase.json`).
+   - **Prevención XSS:** Escape sistemático de todos los datos dinámicos renderizados en el DOM (`esc(...)`) y validación estricta de URLs de imagen (`isTrustedImageUrl`) al dominio Cloudinary configurado.
+   - **Subida firmada a Cloudinary:** El endpoint `/api/upload-signature` valida el token JWT de Firebase Auth y el perfil activo en Firestore antes de firmar la subida con `API Secret` en servidor, sin exponer secretos en el cliente.
 
+---
+
+## ⚙️ Configuración del Entorno y Archivos No Incluidos
+
+Por motivos de seguridad y buenas prácticas, ciertos archivos con configuración local o credenciales han sido excluidos mediante `.gitignore` (`firebase-config.mjs`, `.firebaserc`, `firebase.json`, `firestore.rules`, `build/`, `.wrangler/`).
+
+### 1. Configuración de Firebase y Cloudinary (`firebase-config.mjs`)
 1. Copia `firebase-config.example.mjs` como `firebase-config.mjs`:
-
    ```powershell
    Copy-Item firebase-config.example.mjs firebase-config.mjs
    ```
+2. En la [Consola de Firebase](https://console.firebase.google.com/), registra una aplicación web en tu **proyecto de desarrollo**, copia su configuración en `firebase-config.mjs` y establece `developmentProjectId` con el identificador de ese proyecto.
+3. Activa **Authentication** por correo y contraseña y rellena `cloudinary.cloudName` con el nombre de tu entorno de Cloudinary.
 
-2. En la consola de Firebase, registra una aplicación web en tu **proyecto de desarrollo**. Copia su configuración en el objeto exportado por defecto de `firebase-config.mjs` y establece `developmentProjectId` con el ID de ese proyecto. La aplicación comprueba que ambos valores coincidan y espera el dominio `<proyecto>.firebaseapp.com`.
-3. Activa la autenticación por **correo y contraseña** en Firebase Authentication. La aplicación utiliza las colecciones `usuarios`, `articulos` y `movimientos`. Para acceder al inventario, cada cuenta debe tener un documento activo (`activo: true`) en `usuarios/{uid}`. Aplica las reglas de Firestore correspondientes a los roles definidos.
-4. Para habilitar la subida de fotografías, rellena `cloudinary.cloudName` y `cloudinary.uploadPreset` con un *preset* de subida sin firma (*unsigned*) configurado en Cloudinary, limitando formatos de imagen y tamaño máximo.
+### 2. Reglas de Seguridad de Cloud Firestore (`firestore.rules`)
+En **Firestore Database > Reglas**, aplica las mismas reglas que la aplicación Android:
 
-## Arranque y comprobación
+```javascript
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
 
-Desde la raíz del proyecto:
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid));
+    }
 
-```powershell
-# Arrancar servidor de desarrollo local
-npm run dev
-# o directamente: node server.mjs
+    function isActiveUser() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) &&
+        currentUserDoc().data.activo == true;
+    }
+
+    function isAdmin() {
+      return isActiveUser() && currentUserDoc().data.rol == 'ADMIN';
+    }
+
+    function canModifyStock() {
+      return isActiveUser() && (
+        currentUserDoc().data.rol == 'ADMIN' ||
+        currentUserDoc().data.rol == 'PROFESORA'
+      );
+    }
+
+    match /usuarios/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if isSignedIn() && (
+        (request.auth.uid == userId &&
+         request.resource.data.rol == 'LECTOR' &&
+         request.resource.data.activo == true) ||
+        isAdmin()
+      );
+      allow update: if isAdmin() ||
+                       (isActiveUser() &&
+                        request.auth.uid == userId &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'fotoUrl']) &&
+                        request.resource.data.rol == resource.data.rol &&
+                        request.resource.data.activo == resource.data.activo);
+      allow delete: if isAdmin();
+    }
+
+    match /articulos/{articuloId} {
+      allow read: if isActiveUser();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() ||
+                       (canModifyStock() &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockActual', 'imagenUrl']) &&
+                        request.resource.data.stockActual >= 0);
+    }
+
+    match /movimientos/{movimientoId} {
+      allow read: if isActiveUser();
+      allow create: if canModifyStock() &&
+                       request.resource.data.usuarioId == request.auth.uid &&
+                       request.resource.data.stockResultante >= 0;
+      allow update, delete: if false;
+    }
+  }
+}
 ```
 
-Abre [http://127.0.0.1:4173/](http://127.0.0.1:4173/) en el navegador.
+### 3. Variables de Servidor para Firma de Imágenes
+Tanto en local (`server.mjs`) como en producción (`functions/api/upload-signature.js` o `serve-signer.mjs`), el firmante requiere las claves de Cloudinary en variables de entorno:
+- `STOCK_CLOUDINARY_API_KEY`
+- `STOCK_CLOUDINARY_API_SECRET`
+- *(En Cloudflare Pages también: `STOCK_FIREBASE_PROJECT_ID`, `STOCK_FIREBASE_API_KEY`, `STOCK_CLOUDINARY_CLOUD_NAME`)*
 
-Para comprobar la sintaxis de todos los módulos JavaScript:
+---
 
+## 🛠️ Arranque Local y Despliegue
+
+### Opción A: Desarrollo Local (Node.js 22+)
 ```powershell
+# Opcional: habilitar firma de fotos en local
+$env:STOCK_CLOUDINARY_API_KEY="tu_api_key"
+$env:STOCK_CLOUDINARY_API_SECRET="tu_api_secret"
+
+# Arrancar servidor local en http://127.0.0.1:4173/
+npm run dev
+
+# Comprobar sintaxis de todos los módulos
 npm run check
 ```
 
-> **Nota para producción:** para usar la cámara del escáner QR o instalar la PWA desde otros dispositivos, sirve la aplicación bajo **HTTPS**.
+### Opción B: Despliegue Gratuito en Cloudflare Pages (con HTTPS y firma)
+1. Genera la carpeta aislada con solo los archivos públicos y `_headers`:
+   ```powershell
+   node prepare-hosting.mjs
+   ```
+2. Configura las 5 variables/secretos en **Cloudflare Pages > Settings > Variables and secrets**.
+3. Despliega incluyendo `functions/api/upload-signature.js`:
+   ```powershell
+   npx wrangler pages deploy build/hosting-<id> --project-name <tu-proyecto>
+   ```
+4. Añade `<tu-proyecto>.pages.dev` en **Firebase Console > Authentication > Settings > Authorized domains**.
 
-## Seguridad y archivos excluidos
+---
 
-- La autorización real depende de **Firebase Authentication** y las **reglas de seguridad de Cloud Firestore**, ya que las comprobaciones en el cliente solo controlan la interfaz.
-- La configuración del SDK web identifica el proyecto y es pública en una instancia desplegada; guarda las cuentas de servicio, contraseñas y secretos de Cloudinary fuera del cliente ([documentación de Firebase](https://firebase.google.com/docs/projects/api-keys)).
-- El archivo `firebase-config.mjs`, los ajustes locales de Firebase (`.firebaserc`, `firebase.json`), credenciales y ficheros de inventario quedan excluidos mediante `.gitignore`. Antes de hacer un commit, puedes verificar los archivos preparados con `git diff --cached --name-only`.
+## 📄 Licencia
 
-## Licencia
-
-Copyright © 2026 Luis Bermejo. Todos los derechos reservados. Consulta [LICENSE.md](LICENSE.md). Los recursos de Android Open Source Project conservan sus avisos y su licencia en [android-icons-NOTICE.txt](android-icons-NOTICE.txt).
+Copyright (c) 2026 Luis Bermejo. Todos los derechos reservados.  
+Consulta el archivo [LICENSE.md](LICENSE.md) para más detalles. Los recursos de Android Open Source Project conservan sus avisos y su licencia en [android-icons-NOTICE.txt](android-icons-NOTICE.txt).

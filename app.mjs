@@ -70,7 +70,7 @@ const empty = message => '<div class="empty">' + esc(message) + '</div>';
 function authScreen() {
   $('#sidebar').hidden = true;
   main.innerHTML = '<section class="login"><img class="login-logo" src="./icon-192.png" alt=""><h1>project-appweb-storage</h1><p class="muted">Gestión de inventario · Desarrollo</p>' +
-    (user ? '<p>' + (profile ? 'Tu cuenta está desactivada.' : 'Cargando perfil. Si acabas de crear la cuenta, comprueba que tenga un perfil en desarrollo.') +
+    (user ? '<p>' + (profile ? (profile.pendienteAprobacion ? 'Tu cuenta está pendiente de aprobación por un administrador.' : 'Tu cuenta está desactivada.') : 'Cargando perfil. Si acabas de crear la cuenta, comprueba que tenga un perfil en desarrollo.') +
     '</p>' + button('logout','Cerrar sesión') :
     '<form class="stack"><label>Correo<input type="email" name="email" autocomplete="username" required></label><label>Contraseña<input type="password" name="password" autocomplete="current-password" required></label><button class="primary">Iniciar sesión</button><p class="error" role="alert"></p></form>' +
     button('register','¿No tienes cuenta? Regístrate como usuario','text-button') + button('reset','He olvidado mi contraseña','text-button')) + '</section>';
@@ -199,7 +199,7 @@ function people() {
   return title('Usuarios','Administra el acceso al inventario de desarrollo.',button('person-new','Añadir usuario','primary')) +
     (pageStatus || !state.people.length ? empty(pageStatus || 'No hay usuarios.') : '<div class="panel" style="padding:0">' +
       state.people.map(person => '<div class="user-row"><div><strong>' + esc(person.nombre || person.email) + '</strong><br><small>' +
-        esc(person.email) + '</small></div><div>' + esc(roleName(person)) + '<br><small>' + (person.activo ? 'Activo' : 'Desactivado') +
+        esc(person.email) + '</small></div><div>' + esc(roleName(person)) + '<br><small>' + (person.activo ? 'Activo' : person.pendienteAprobacion ? 'Pendiente' : 'Desactivado') +
         '</small></div><button data-person="' + esc(person.id) + '">Editar</button></div>').join('') + '</div>');
 }
 function scan() {
@@ -332,7 +332,7 @@ function detail(id) {
 const numberFields = new Set(['anchoUtil','numRollos','stockMinimo','precioPorMetro']);
 function edit(id) {
   const item = state.articles.find(article => article.id === id) || {};
-  const fields = data.sheetFields;
+  const fields = data.sheetFields.filter(([,key]) => !id || key !== 'stockActual');
   const markup = fields.map(([label,key]) => {
     if (key === 'categoria') return select(label,key,Object.fromEntries([...new Set([...data.categories,...(item.categoria ? [item.categoria] : [])])].map(value => [value,value])),item[key]);
     if (key === 'unidadMedida') return select(label,key,{ METROS:'Metros', UNIDADES:'Unidades', BOBINAS:'Bobinas' },item[key] || 'UNIDADES');
@@ -345,7 +345,7 @@ function edit(id) {
   bindForm(content,async (values, currentForm) => {
     const result = { ubicacion:{ ...item.ubicacion } };
     for (const [key,value] of values) {
-      if (typeof value !== 'string') continue;
+      if (typeof value !== 'string' || (id && key === 'stockActual')) continue;
       if (key.startsWith('ubicacion.')) result.ubicacion[key.split('.')[1]] = value.trim();
       else if (numberFields.has(key) || key === 'stockActual') result[key] = !value && ['anchoUtil','precioPorMetro'].includes(key) ? null : Number(value);
       else result[key] = value.trim();
@@ -395,7 +395,7 @@ function editPerson(id) {
   if (id && !person) throw new Error('El usuario ya no está disponible.');
   const own = id === user.uid;
   const stateAction = person && !own ? actionItem('person-status',
-    icon(person.activo ? 'remove' : 'add') + (person.activo ? 'Desactivar cuenta' : 'Reactivar cuenta'),id,
+    icon(person.activo ? 'remove' : 'add') + (person.activo ? 'Desactivar cuenta' : person.pendienteAprobacion ? 'Aprobar cuenta' : 'Reactivar cuenta'),id,
     person.activo ? 'danger' : '') : '';
   modal(person ? 'Editar usuario' : 'Añadir usuario',form(
     field('Nombre','name',person?.nombre,'required') + (person ? '<p>' + esc(person.email) + '</p>' :
@@ -421,15 +421,15 @@ function confirmPersonStatus(id) {
   const person = state.people.find(item => item.id === id);
   if (!person) throw new Error('El usuario ya no está disponible.');
   const active = !person.activo;
-  const verb = active ? 'Reactivar' : 'Desactivar';
+  const verb = active ? (person.pendienteAprobacion ? 'Aprobar' : 'Reactivar') : 'Desactivar';
   modal(verb + ' cuenta',form('<p>' + (active ? 'Se restablecerá el acceso de ' : 'Se retirará el acceso de ') +
     '<strong>' + esc(person.nombre || person.email) + '</strong>.' +
     (active ? '' : ' Se conservará su historial de movimientos.') + '</p>',verb + ' cuenta'),() => editPerson(id));
   bindForm(content,async (_values, currentForm) => {
     if (!admin() || user.uid === id) throw new Error('Esta acción requiere otra cuenta de administración.');
-    await data.updatePerson(id,{activo:active});
+    await data.updatePerson(id,{activo:active,pendienteAprobacion:false});
     if (currentForm.isConnected && dialog.open) dialog.close();
-    notice(active ? 'Cuenta reactivada.' : 'Cuenta desactivada.');
+    notice(active ? (person.pendienteAprobacion ? 'Cuenta aprobada.' : 'Cuenta reactivada.') : 'Cuenta desactivada.');
   });
 }
 function account() {
@@ -507,7 +507,7 @@ async function exportFile(format) {
   const toSheet = items => {
     const rows = [data.sheetFields.map(([label]) => label),...items.map(item => data.sheetFields.map(([,key]) => {
       const value = key.split('.').reduce((entry,part) => entry?.[part],item) ?? '';
-      return typeof value === 'string' && (/^\s*[=+@-]/.test(value) || /^[\t\r]/.test(value)) ? "'" + value : value;
+      return format === 'csv' && typeof value === 'string' && /^[\s\uFEFF]*(?:[=+@-]|[\t\r\n])/.test(value) ? "'" + value : value;
     }))];
     return xlsx.utils.aoa_to_sheet(rows);
   };
@@ -532,7 +532,7 @@ async function prepareImport(file) {
   modal('Confirmar importación',form('<p>' + (rows.length - changes) + ' altas y ' + changes +
     ' actualizaciones. Comprueba el archivo antes de aplicar estos cambios al inventario de desarrollo.</p>','Importar artículos'));
   bindForm(content,async (_values, currentForm) => {
-    await data.importCatalog(rows);
+    await data.importCatalog(rows,user,profile);
     if (currentForm.isConnected && dialog.open) dialog.close();
     notice('Importación completada.');
   });
@@ -843,7 +843,7 @@ function selectedPhoto(values) {
   return [values.get('capture'),values.get('gallery')].find(file => file?.size);
 }
 function register() {
-  modal('Registro de usuario','<p>La cuenta se crea con acceso de solo lectura y descarga. Un administrador puede asignarte el rol de Profesor/a.</p>' +
+  modal('Registro de usuario','<p>Un administrador debe aprobar tu cuenta antes de que puedas entrar. El rol inicial es de lectura.</p>' +
     form(field('Nombre','name','','required autocomplete="name"') + field('Correo','email','','type="email" required autocomplete="email"') +
     field('Contraseña','password','','type="password" minlength="8" required autocomplete="new-password"') +
     field('Repite la contraseña','repeat','','type="password" minlength="8" required autocomplete="new-password"'),'Crear cuenta'));

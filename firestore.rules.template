@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) &&
+        currentUserDoc().data.activo == true;
+    }
+
+    function isAdmin() {
+      return isActiveUser() && currentUserDoc().data.rol == 'ADMIN';
+    }
+
+    function canModifyStock() {
+      return isActiveUser() && (
+        currentUserDoc().data.rol == 'ADMIN' ||
+        currentUserDoc().data.rol == 'PROFESORA'
+      );
+    }
+
+    match /usuarios/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if isSignedIn() && (
+        (request.auth.uid == userId &&
+         request.resource.data.rol == 'LECTOR' &&
+         request.resource.data.activo == true) ||
+        isAdmin()
+      );
+      allow update: if isAdmin() ||
+                       (isActiveUser() &&
+                        request.auth.uid == userId &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'fotoUrl']) &&
+                        request.resource.data.rol == resource.data.rol &&
+                        request.resource.data.activo == resource.data.activo);
+      allow delete: if isAdmin();
+    }
+
+    match /articulos/{articuloId} {
+      allow read: if isActiveUser();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() ||
+                       (canModifyStock() &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockActual', 'imagenUrl']) &&
+                        request.resource.data.stockActual >= 0);
+    }
+
+    match /movimientos/{movimientoId} {
+      allow read: if isActiveUser();
+      allow create: if canModifyStock() &&
+                       request.resource.data.usuarioId == request.auth.uid &&
+                       request.resource.data.stockResultante >= 0;
+      allow update, delete: if false;
+    }
+  }
+}

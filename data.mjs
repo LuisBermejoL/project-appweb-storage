@@ -1,6 +1,6 @@
 import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import { getAuth, initializeAuth, inMemoryPersistence, onAuthStateChanged, signInWithEmailAndPassword, EmailAuthProvider, reauthenticateWithCredential, updatePassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import { getFirestore, collection, doc, query, where, orderBy, limit, getDoc, getDocs, onSnapshot, addDoc, setDoc, updateDoc, writeBatch, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { getFirestore, collection, doc, query, where, orderBy, limit, getDoc, getDocs, onSnapshot, addDoc, setDoc, updateDoc, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 const local = await import('./firebase-config.mjs').catch(() => {
   throw Object.assign(new Error('Falta la configuración local. Copia firebase-config.example.mjs a firebase-config.mjs y sigue el README.'), {code:'local-config'});
 });
@@ -48,22 +48,36 @@ export async function createPerson(email, password, fields) {
     await deleteApp(secondary);
   }
 }
-export const saveArticle = (item, id) => id ? updateDoc(ref('articulos',id), item) : addDoc(collection(db,'articulos'), { ...item, activo:true });
+export function saveArticle(item,id) {
+  if (!id) return addDoc(collection(db,'articulos'),{...item,activo:true});
+  const {stockActual,ultimoMovimientoId,...fields} = item;
+  return updateDoc(ref('articulos',id),fields);
+}
 export const archiveArticle = id => updateDoc(ref('articulos',id), { activo:false });
 export const listAllArticles = async () => asList(await getDocs(collection(db,'articulos')));
 export const updateImage = (id, imagenUrl) => updateDoc(ref('articulos',id), { imagenUrl });
-export const isTrustedImageUrl = value => typeof value === 'string' &&
-  /^[a-z0-9_-]+$/i.test(cloudinary?.cloudName || '') &&
-  value.startsWith('https://res.cloudinary.com/' + cloudinary.cloudName + '/');
+export function isTrustedImageUrl(value) {
+  if (typeof value !== 'string' || !/^[a-z0-9_-]+$/i.test(cloudinary?.cloudName || '')) return false;
+  try {
+    const url = new URL(value);
+    return url.origin === 'https://res.cloudinary.com' && !url.username && !url.password && !url.search && !url.hash &&
+      url.pathname.startsWith('/' + cloudinary.cloudName + '/image/upload/');
+  } catch { return false; }
+}
 export async function uploadImage(file) {
   if (!file.type.startsWith('image/') || file.size > 30 * 1024 * 1024) throw new Error('Selecciona una imagen de hasta 30 MB.');
-  const body = new FormData();
-  if (!/^[a-z0-9_-]+$/i.test(cloudinary?.cloudName || '') || !cloudinary?.uploadPreset?.trim()) {
+  if (!/^[a-z0-9_-]+$/i.test(cloudinary?.cloudName || '')) {
     throw new Error('Configura Cloudinary de desarrollo en firebase-config.mjs para subir fotos.');
   }
-  body.append('upload_preset', cloudinary.uploadPreset);
+  const user = auth.currentUser;
+  if (!user) throw new Error('Inicia sesión para subir fotos.');
   const image = await compressImage(file);
-  body.append('file', image, crypto.randomUUID() + '.jpg');
+  const signature = await fetch('./api/upload-signature',{method:'POST',headers:{Authorization:'Bearer ' + await user.getIdToken()}});
+  const params = await signature.json().catch(() => null);
+  if (!signature.ok || !params?.signature) throw new Error(params?.error || 'El servidor de firma de imágenes no está disponible.');
+  const body = new FormData();
+  for (const [key,value] of Object.entries(params)) body.append(key,value);
+  body.append('file',image,'imagen.jpg');
   const response = await fetch('https://api.cloudinary.com/v1_1/' + cloudinary.cloudName + '/image/upload', { method:'POST', body });
   const data = await response.json();
   if (!response.ok || !isTrustedImageUrl(data.secure_url)) {
@@ -83,11 +97,14 @@ export async function move(id, type, amount, note, user, profile) {
     const current = Number(item.stockActual ?? 0);
     const total = type === 'AJUSTE' ? amount : current + (['ENTRADA','DEVOLUCION'].includes(type) ? amount : -amount);
     if (!Number.isFinite(total) || total < 0) throw new Error('Stock insuficiente para registrar el movimiento.');
-    tx.update(article, { stockActual:total });
-    tx.set(movement, { articuloId:id, articuloNombre:name(item), categoria:item.categoria || '', tipo:type,
-      cantidad:amount, stockResultante:total, usuarioId:user.uid, usuarioNombre:profile.nombre || user.email || 'Usuario',
-      fecha:serverTimestamp(), observaciones:note.trim() });
+    writeMovement(tx,article,movement,item,type,amount,total,note,user,profile);
   });
+}
+function writeMovement(tx,article,movement,item,type,amount,total,note,user,profile,fields = {}) {
+  tx.update(article,{...fields,stockActual:total});
+  tx.set(movement,{articuloId:article.id,articuloNombre:name(item),categoria:item.categoria || '',tipo:type,
+    cantidad:amount,stockResultante:total,usuarioId:user.uid,usuarioNombre:profile.nombre || user.email || 'Usuario',
+    fecha:serverTimestamp(),observaciones:note.trim()});
 }
 export const sheetFields = [
   ['Categoría','categoria'], ['Artículo','articulo'], ['Subtipo','subtipo'], ['Referencia','referencia'],
@@ -145,7 +162,7 @@ export function parseCatalog(workbook, xlsx, articles) {
       .every(field => normalized(item[field]) === normalized(existing[field])));
     const id = (same || (matches.length === 1 && !rowsToWrite.some(row => keyOf(row.item) === key) ? matches[0] : undefined))?.id;
     if (id) usedIds.add(id);
-    rowsToWrite.push({id,item});
+    rowsToWrite.push({id,item,stockBefore:id ? Number(matches.find(existing => existing.id === id)?.stockActual ?? 0) : undefined});
     presentCategories.add(item.categoria);
   }
   const consolidated = workbook.SheetNames.find(sheet => normalized(sheet) === 'INVENTARIO');
@@ -200,21 +217,31 @@ export function parseCatalog(workbook, xlsx, articles) {
   }
   return rowsToWrite;
 }
-export async function importCatalog(rows) {
+export async function importCatalog(rows,user,profile) {
   let completed = 0;
   try {
-    for (let offset = 0;offset < rows.length;offset += 400) {
-      const batch = writeBatch(db);
-      const chunk = rows.slice(offset,offset+400);
-      for (const {id,item} of chunk) {
-        batch.set(id ? ref('articulos',id) : doc(collection(db,'articulos')),item,{merge:true});
+    for (const {id,item,stockBefore} of rows) {
+      if (!id) {
+        await saveArticle(item);
+      } else {
+        const article = ref('articulos',id);
+        const movement = doc(collection(db,'movimientos'));
+        const {stockActual,activo,...fields} = item;
+        await runTransaction(db,async tx => {
+          const current = (await tx.get(article)).data();
+          if (!current) throw new Error('El artículo ya no existe: ' + name(item));
+          const available = Number(current.stockActual ?? 0);
+          if (available !== stockActual) {
+            if (!current.activo || available !== stockBefore) throw new Error('Las existencias cambiaron o el artículo está archivado: ' + name(item));
+            writeMovement(tx,article,movement,{...current,...fields},'AJUSTE',stockActual,stockActual,'Importación de inventario',user,profile,fields);
+          } else tx.set(article,fields,{merge:true});
+        });
       }
-      await batch.commit();
-      completed += chunk.length;
+      completed++;
     }
   } catch (error) {
     if (!completed) throw error;
-    throw new Error('Se guardaron ' + completed + ' de ' + rows.length + ' artículos. Vuelve a seleccionar el archivo para recalcular los cambios.');
+    throw new Error('Se guardaron ' + completed + ' de ' + rows.length + ' artículos. ' + error.message + ' Vuelve a cargar el fichero para revisar los cambios.');
   }
 }
 
