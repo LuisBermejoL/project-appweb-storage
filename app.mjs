@@ -33,7 +33,7 @@ const stock = (item, amount = item.stockActual ?? 0) => {
   const singular = { metros:'metro', unidades:'unidad', bobinas:'bobina' };
   return [data.number(amount),(amount === 1 ? singular[unit] || unit : unit)].filter(Boolean).join(' ');
 };
-const securePhoto = value => typeof value === 'string' && value.startsWith('https://') ? value : '';
+const securePhoto = value => data.isTrustedImageUrl(value) ? value : '';
 function notice(message) {
   $('#notice').textContent = message;
   clearTimeout(noticeTimer);
@@ -399,7 +399,7 @@ function editPerson(id) {
     person.activo ? 'danger' : '') : '';
   modal(person ? 'Editar usuario' : 'Añadir usuario',form(
     field('Nombre','name',person?.nombre,'required') + (person ? '<p>' + esc(person.email) + '</p>' :
-      field('Correo','email','','type="email" required') + field('Contraseña inicial','password','','type="password" minlength="6" required')) +
+      field('Correo','email','','type="email" required') + field('Contraseña inicial','password','','type="password" minlength="8" required')) +
     (own ? '<p class="muted">Rol: ' + esc(roleName(person)) + '. Gestiona los roles y el acceso de las demás cuentas.</p>' :
       select('Rol','role',data.roles,person?.rol)),'Guardar usuario') + stateAction);
   bindForm(content,async (values, currentForm) => {
@@ -451,12 +451,16 @@ function account() {
   });
 }
 const libraries = new Map();
-function loadScript(url, symbol) {
+function loadScript(url, symbol, integrity) {
   if (window[symbol]) return Promise.resolve(window[symbol]);
   if (!libraries.has(url)) {
     const promise = new Promise((resolve,reject) => {
       const script = document.createElement('script');
       script.src = url;
+      if (integrity) {
+        script.integrity = integrity;
+        script.crossOrigin = 'anonymous';
+      }
       script.onload = () => window[symbol] ? resolve(window[symbol]) : reject(new Error('La herramienta no se pudo inicializar.'));
       script.onerror = () => reject(new Error('No se pudo cargar la herramienta.'));
       document.head.append(script);
@@ -466,13 +470,16 @@ function loadScript(url, symbol) {
   }
   return libraries.get(url);
 }
-const sheet = () => loadScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js','XLSX');
+const sheet = () => loadScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js','XLSX',
+  'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT');
 const qrLibrary = async () => {
-  const factory = await loadScript('https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js','qrcode');
+  const factory = await loadScript('https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js','qrcode',
+    'sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA');
   factory.stringToBytes = value => Array.from(new TextEncoder().encode(value));
   return factory;
 };
-const scanLibrary = () => loadScript('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js','Html5Qrcode');
+const scanLibrary = () => loadScript('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js','Html5Qrcode',
+  'sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+');
 function requireCatalog() {
   if (!catalogReady) throw new Error(catalogError || 'Espera a que se cargue el catálogo.');
 }
@@ -500,7 +507,7 @@ async function exportFile(format) {
   const toSheet = items => {
     const rows = [data.sheetFields.map(([label]) => label),...items.map(item => data.sheetFields.map(([,key]) => {
       const value = key.split('.').reduce((entry,part) => entry?.[part],item) ?? '';
-      return format === 'csv' && typeof value === 'string' && /^\s*[=+@-]/.test(value) ? "'" + value : value;
+      return typeof value === 'string' && (/^\s*[=+@-]/.test(value) || /^[\t\r]/.test(value)) ? "'" + value : value;
     }))];
     return xlsx.utils.aoa_to_sheet(rows);
   };
@@ -599,7 +606,8 @@ async function pdfLabels(items, single = false) {
   const origin = single ? content.firstElementChild : $('.files-workspace');
   if (!items.length) throw new Error('No hay artículos para etiquetar.');
   const [Qr,{jsPDF}] = await Promise.all([qrLibrary(),
-    loadScript('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js','jspdf')]);
+    loadScript('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js','jspdf',
+      'sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3')]);
   const pdf = new jsPDF({format:'a4',unit:'mm'});
   for (const [i,item] of items.entries()) {
     if (i && i%8 === 0) pdf.addPage();
@@ -837,8 +845,8 @@ function selectedPhoto(values) {
 function register() {
   modal('Registro de usuario','<p>La cuenta se crea con acceso de solo lectura y descarga. Un administrador puede asignarte el rol de Profesor/a.</p>' +
     form(field('Nombre','name','','required autocomplete="name"') + field('Correo','email','','type="email" required autocomplete="email"') +
-    field('Contraseña','password','','type="password" minlength="6" required autocomplete="new-password"') +
-    field('Repite la contraseña','repeat','','type="password" minlength="6" required autocomplete="new-password"'),'Crear cuenta'));
+    field('Contraseña','password','','type="password" minlength="8" required autocomplete="new-password"') +
+    field('Repite la contraseña','repeat','','type="password" minlength="8" required autocomplete="new-password"'),'Crear cuenta'));
   bindForm(content,async values => {
     const nombre = values.get('name').trim();
     if (!nombre) throw new Error('Escribe un nombre.');
@@ -874,8 +882,8 @@ function removePhoto(id) {
 }
 function changePassword() {
   modal('Cambiar contraseña',form(field('Contraseña actual','current','','type="password" required autocomplete="current-password"') +
-    field('Nueva contraseña','next','','type="password" minlength="6" required autocomplete="new-password"') +
-    field('Repite la nueva contraseña','repeat','','type="password" minlength="6" required autocomplete="new-password"'),'Cambiar contraseña'),account);
+    field('Nueva contraseña','next','','type="password" minlength="8" required autocomplete="new-password"') +
+    field('Repite la nueva contraseña','repeat','','type="password" minlength="8" required autocomplete="new-password"'),'Cambiar contraseña'),account);
   bindForm(content,async (values, currentForm) => {
     if (values.get('next') !== values.get('repeat')) throw new Error('Las contraseñas no coinciden.');
     await data.changePassword(values.get('current'),values.get('next'));

@@ -15,7 +15,13 @@ const server = createServer(async (req, res) => {
     const file = files.get(new URL(req.url, 'http://localhost').pathname);
     if (!file) { res.writeHead(404).end(); return; }
     const body = await readFile(new URL(file, import.meta.url));
-    res.writeHead(200, { 'Content-Type': mime[file.split('.').pop()], 'Cache-Control': 'no-store' }).end(body);
+    res.writeHead(200, {
+      'Content-Type': mime[file.split('.').pop()],
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'strict-origin-when-cross-origin'
+    }).end(body);
   } catch {
     res.writeHead(500).end();
   }

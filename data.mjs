@@ -52,6 +52,9 @@ export const saveArticle = (item, id) => id ? updateDoc(ref('articulos',id), ite
 export const archiveArticle = id => updateDoc(ref('articulos',id), { activo:false });
 export const listAllArticles = async () => asList(await getDocs(collection(db,'articulos')));
 export const updateImage = (id, imagenUrl) => updateDoc(ref('articulos',id), { imagenUrl });
+export const isTrustedImageUrl = value => typeof value === 'string' &&
+  /^[a-z0-9_-]+$/i.test(cloudinary?.cloudName || '') &&
+  value.startsWith('https://res.cloudinary.com/' + cloudinary.cloudName + '/');
 export async function uploadImage(file) {
   if (!file.type.startsWith('image/') || file.size > 30 * 1024 * 1024) throw new Error('Selecciona una imagen de hasta 30 MB.');
   const body = new FormData();
@@ -63,7 +66,7 @@ export async function uploadImage(file) {
   body.append('file', image, crypto.randomUUID() + '.jpg');
   const response = await fetch('https://api.cloudinary.com/v1_1/' + cloudinary.cloudName + '/image/upload', { method:'POST', body });
   const data = await response.json();
-  if (!response.ok || !data.secure_url?.startsWith('https://res.cloudinary.com/' + cloudinary.cloudName + '/')) {
+  if (!response.ok || !isTrustedImageUrl(data.secure_url)) {
     throw new Error('Cloudinary no pudo subir la imagen. ' + (data.error?.message || ''));
   }
   return data.secure_url;
